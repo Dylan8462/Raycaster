@@ -1,107 +1,242 @@
-#include <glad/gl.h>
-#include <GLFW/glfw3.h>
-#include <cstdint>
-#include <cstdio>
+/*
+  Copyright (c) 2004-2021, Lode Vandevenne
+
+  All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+  * Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+  * Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+  "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+  A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+  CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+  EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+  PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+  LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+  NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+*/
+
+#include <cmath>
+#include <string>
 #include <vector>
+#include <iostream>
 
-constexpr int W = 320, H = 180;   // internal resolution
+#include "quickcg.h"
+using namespace QuickCG;
 
-static const char* vsSrc = R"(#version 330 core
-out vec2 uv;
-void main() {
-    vec2 p[3] = vec2[](vec2(-1,-1), vec2(3,-1), vec2(-1,3));
-    gl_Position = vec4(p[gl_VertexID], 0, 1);
-    uv = p[gl_VertexID] * 0.5 + 0.5;
-    uv.y = 1.0 - uv.y;            // row 0 of the buffer is the top
-})";
+/*
+  g++ *.cpp -lSDL -O3 -W -Wall -ansi -pedantic
+  g++ *.cpp -lSDL
+*/
 
-static const char* fsSrc = R"(#version 330 core
-in vec2 uv;
-out vec4 color;
-uniform sampler2D tex;
-void main() { color = texture(tex, uv); })";
+//place the example code below here:
 
-GLuint compile(GLenum type, const char* src)
+#define screenWidth 640
+#define screenHeight 480
+#define mapWidth 24
+#define mapHeight 24
+
+int worldMap[mapWidth][mapHeight]=
 {
-    GLuint s = glCreateShader(type);
-    glShaderSource(s, 1, &src, nullptr);
-    glCompileShader(s);
-    GLint ok;
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok)
-    {
-        char log[512];
-        glGetShaderInfoLog(s, 512, nullptr, log);
-        std::fprintf(stderr, "Shader error: %s\n", log);
-    }
-    return s;
-}
+    {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
+    {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,0,0,0,0,0,2,2,2,2,2,0,0,0,0,3,0,3,0,3,0,0,0,1},
+    {1,0,0,0,0,0,2,0,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,0,0,0,0,0,2,0,0,0,2,0,0,0,0,3,0,0,0,3,0,0,0,1},
+    {1,0,0,0,0,0,2,0,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,0,0,0,0,0,2,2,0,2,2,0,0,0,0,3,0,3,0,3,0,0,0,1},
+    {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,4,4,4,4,4,4,4,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,4,0,4,0,0,0,0,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,4,0,0,0,0,5,0,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,4,0,4,0,0,0,0,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,4,0,4,4,4,4,4,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,4,4,4,4,1,4,4,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+    {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1}
+};
 
-uint32_t rgb(uint8_t r, uint8_t g, uint8_t b)
+int main(int argc, char *argv[])
 {
-    return r | (g << 8) | (b << 16) | (0xFFu << 24);
-}
+    double posX = 22, posY = 12;  //x and y start position
+    double dirX = -1, dirY = 0; //initial direction vector
+    double planeX = 0, planeY = 0.66; //the 2d raycaster version of camera plane
 
-int main()
-{
-    if (!glfwInit()) return 1;
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    double time = 0; //time of current frame
+    double oldTime = 0; //time of previous frame
 
-    GLFWwindow* win = glfwCreateWindow(1280, 720, "Raycaster", nullptr, nullptr);
-    if (!win) { std::fprintf(stderr, "Window failed\n"); return 1; }
-    glfwMakeContextCurrent(win);
-    glfwSwapInterval(1);
-
-    if (!gladLoadGL((GLADloadfunc)glfwGetProcAddress))
+    screen(screenWidth, screenHeight, 0, "Raycaster");
+    while(!done())
     {
-        std::fprintf(stderr, "glad failed\n");
-        return 1;
+        for(int x = 0; x < w; x++)
+        {
+            //calculate ray position and direction
+            double cameraX = 2 * x / (double)w - 1; //x-coordinate in camera space
+            double rayDirX = dirX + planeX * cameraX;
+            double rayDirY = dirY + planeY * cameraX;
+            //which box of the map we're in
+            int mapX = int(posX);
+            int mapY = int(posY);
+
+            //length of ray from current position to next x or y-side
+            double sideDistX;
+            double sideDistY;
+
+            //length of ray from one x or y-side to next x or y-side
+            //these are derived as:
+            //deltaDistX = sqrt(1 + (rayDirY * rayDirY) / (rayDirX * rayDirX))
+            //deltaDistY = sqrt(1 + (rayDirX * rayDirX) / (rayDirY * rayDirY))
+            //which can be simplified to abs(|rayDir| / rayDirX) and abs(|rayDir| / rayDirY)
+            //where |rayDir| is the length of the vector (rayDirX, rayDirY). Its length,
+            //unlike (dirX, dirY) is not 1, however this does not matter, only the
+            //ratio between deltaDistX and deltaDistY matters, due to the way the DDA
+            //stepping further below works. So the values can be computed as below.
+            // Division through zero is prevented, even though technically that's not
+            // needed in C++ with IEEE 754 floating point values.
+            double deltaDistX = (rayDirX == 0) ? 1e30 : std::abs(1 / rayDirX);
+            double deltaDistY = (rayDirY == 0) ? 1e30 : std::abs(1 / rayDirY);
+
+            double perpWallDist;
+
+            //what direction to step in x or y-direction (either +1 or -1)
+            int stepX;
+            int stepY;
+
+            int hit = 0; //was there a wall hit?
+            int side; //was a NS or a EW wall hit?
+            //calculate step and initial sideDist
+            if(rayDirX < 0)
+            {
+                stepX = -1;
+                sideDistX = (posX - mapX) * deltaDistX;
+            }
+            else
+            {
+                stepX = 1;
+                sideDistX = (mapX + 1.0 - posX) * deltaDistX;
+            }
+            if(rayDirY < 0)
+            {
+                stepY = -1;
+                sideDistY = (posY - mapY) * deltaDistY;
+            }
+            else
+            {
+                stepY = 1;
+                sideDistY = (mapY + 1.0 - posY) * deltaDistY;
+            }
+            //perform DDA
+            while(hit == 0)
+            {
+                //jump to next map square, either in x-direction, or in y-direction
+                if(sideDistX < sideDistY)
+                {
+                    sideDistX += deltaDistX;
+                    mapX += stepX;
+                    side = 0;
+                }
+                else
+                {
+                    sideDistY += deltaDistY;
+                    mapY += stepY;
+                    side = 1;
+                }
+                //Check if ray has hit a wall
+                if(worldMap[mapX][mapY] > 0) hit = 1;
+            }
+            //Calculate distance projected on camera direction. This is the shortest distance from the point where the wall is
+            //hit to the camera plane. Euclidean to center camera point would give fisheye effect!
+            //This can be computed as (mapX - posX + (1 - stepX) / 2) / rayDirX for side == 0, or same formula with Y
+            //for size == 1, but can be simplified to the code below thanks to how sideDist and deltaDist are computed:
+            //because they were left scaled to |rayDir|. sideDist is the entire length of the ray above after the multiple
+            //steps, but we subtract deltaDist once because one step more into the wall was taken above.
+            if(side == 0) perpWallDist = (sideDistX - deltaDistX);
+            else          perpWallDist = (sideDistY - deltaDistY);
+
+            //Calculate height of line to draw on screen
+            int lineHeight = (int)(h / perpWallDist);
+
+            //calculate lowest and highest pixel to fill in current stripe
+            int drawStart = -lineHeight / 2 + h / 2;
+            if(drawStart < 0) drawStart = 0;
+            int drawEnd = lineHeight / 2 + h / 2;
+            if(drawEnd >= h) drawEnd = h - 1;
+
+            //choose wall color
+            ColorRGB color;
+            switch(worldMap[mapX][mapY])
+            {
+                case 1:  color = RGB_Red;    break; //red
+                case 2:  color = RGB_Green;  break; //green
+                case 3:  color = RGB_Blue;   break; //blue
+                case 4:  color = RGB_White;  break; //white
+                default: color = RGB_Yellow; break; //yellow
+            }
+
+            //give x and y sides different brightness
+            if(side == 1) {color = color / 2;}
+
+            //draw the pixels of the stripe as a vertical line
+            verLine(x, drawStart, drawEnd, color);
+        }
+        //timing for input and FPS counter
+        oldTime = time;
+        time = getTicks();
+        double frameTime = (time - oldTime) / 1000.0; //frameTime is the time this frame has taken, in seconds
+        print(1.0 / frameTime); //FPS counter
+        redraw();
+        cls();
+
+        //speed modifiers
+        double moveSpeed = frameTime * 5.0; //the constant value is in squares/second
+        double rotSpeed = frameTime * 3.0; //the constant value is in radians/second
+        readKeys();
+        //move forward if no wall in front of you
+        if(keyDown(SDLK_UP))
+        {
+            if(worldMap[int(posX + dirX * moveSpeed)][int(posY)] == false) posX += dirX * moveSpeed;
+            if(worldMap[int(posX)][int(posY + dirY * moveSpeed)] == false) posY += dirY * moveSpeed;
+        }
+        //move backwards if no wall behind you
+        if(keyDown(SDLK_DOWN))
+        {
+            if(worldMap[int(posX - dirX * moveSpeed)][int(posY)] == false) posX -= dirX * moveSpeed;
+            if(worldMap[int(posX)][int(posY - dirY * moveSpeed)] == false) posY -= dirY * moveSpeed;
+        }
+        //rotate to the right
+        if(keyDown(SDLK_RIGHT))
+        {
+            //both camera direction and camera plane must be rotated
+            double oldDirX = dirX;
+            dirX = dirX * cos(-rotSpeed) - dirY * sin(-rotSpeed);
+            dirY = oldDirX * sin(-rotSpeed) + dirY * cos(-rotSpeed);
+            double oldPlaneX = planeX;
+            planeX = planeX * cos(-rotSpeed) - planeY * sin(-rotSpeed);
+            planeY = oldPlaneX * sin(-rotSpeed) + planeY * cos(-rotSpeed);
+        }
+        //rotate to the left
+        if(keyDown(SDLK_LEFT))
+        {
+            //both camera direction and camera plane must be rotated
+            double oldDirX = dirX;
+            dirX = dirX * cos(rotSpeed) - dirY * sin(rotSpeed);
+            dirY = oldDirX * sin(rotSpeed) + dirY * cos(rotSpeed);
+            double oldPlaneX = planeX;
+            planeX = planeX * cos(rotSpeed) - planeY * sin(rotSpeed);
+            planeY = oldPlaneX * sin(rotSpeed) + planeY * cos(rotSpeed);
+        }
     }
-
-    // Shader program
-    GLuint prog = glCreateProgram();
-    glAttachShader(prog, compile(GL_VERTEX_SHADER, vsSrc));
-    glAttachShader(prog, compile(GL_FRAGMENT_SHADER, fsSrc));
-    glLinkProgram(prog);
-
-    // Core profile needs a VAO bound even with no vertex data
-    GLuint vao;
-    glGenVertexArrays(1, &vao);
-    glBindVertexArray(vao);
-
-    // Texture the pixel buffer gets uploaded into
-    GLuint tex;
-    glGenTextures(1, &tex);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-
-    std::vector<uint32_t> pixels(W * H);
-
-    while (!glfwWindowShouldClose(win))
-    {
-        glfwPollEvents();
-        if (glfwGetKey(win, GLFW_KEY_ESCAPE) == GLFW_PRESS)
-            glfwSetWindowShouldClose(win, true);
-
-        // --- raycaster draws into `pixels` here (gradient for now) ---
-        for (int y = 0; y < H; y++)
-            for (int x = 0; x < W; x++)
-                pixels[y * W + x] = rgb(x * 255 / W, y * 255 / H, 128);
-
-        int fbW, fbH;
-        glfwGetFramebufferSize(win, &fbW, &fbH);
-        glViewport(0, 0, fbW, fbH);
-
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-        glUseProgram(prog);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-
-        glfwSwapBuffers(win);
-    }
-
-    glfwTerminate();
 }
